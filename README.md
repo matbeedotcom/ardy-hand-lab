@@ -6,6 +6,7 @@ tags:
 - soma77
 - numpy
 datasets:
+- matbee/ardy-hand-lab-data
 - kelvin34501/OakInk-v2
 ---
 
@@ -59,9 +60,27 @@ The default wrist frame is the identity at the origin. For world-space points, s
 - web/geometry.json contains the hand, demo meshes, precomputed distance fields, sampled points and pose seeds. The browser accepts these bundled objects. Arbitrary point clouds are supported through Python for raw inference.
 - The hand is fixed during translation. There is no automatic wrist planning, body generation, force simulation or guarantee of stable contact. This is an animation research prototype.
 
+## Train the finger predictor
+
+Clone [the source repository](https://github.com/matbeedotcom/ardy-hand-lab) or download the full model repository. The [CC BY-SA 4.0 training dataset](https://huggingface.co/datasets/matbee/ardy-hand-lab-data) provides the exact NPZ archive and separate Parquet splits.
+
+```sh
+python -m pip install -r requirements-train.txt
+curl -fL https://huggingface.co/datasets/matbee/ardy-hand-lab-data/resolve/v1.1.0/train.npz -o train.npz
+python train.py train.npz --evaluate model.safetensors
+python train.py train.npz --device cpu --output runs/hand
+python train.py train.npz --evaluate runs/hand/model.safetensors
+```
+
+On Windows use curl.exe. Use --device cuda for a CUDA-enabled PyTorch installation. Use a fresh output directory each time. The script checks the archive hash, trains for 500 steps, and saves the best model.safetensors, config.json and loss.json. Use FingerHead("runs/hand") for inference. No pretrained weights are loaded for training. The published archive starts after motion retargeting and feature extraction.
+
+For optional Parquet export, install pyarrow (tested with 19.0.1) and run `python export_dataset.py train.npz runs/data-copy`. This checks every exported value against the original archive.
+
 ## Training and evaluation
 
-The neural head was trained on OakInk2 motion retargeted to SOMA77. The cache contained 10,535 training examples and 1,069 validation examples split by object. Inputs were sampled near thumb and finger contact. Training used AdamW, smooth L1 loss and batch size 192. The exported checkpoint is step 350. This package supports inference and browser fitting. It excludes raw data and the original training pipeline.
+The neural head was trained on OakInk2 motion retargeted to SOMA77. The cache contained 10,535 training examples and 1,069 validation examples split by object. Inputs were sampled near thumb and finger contact. Training used AdamW, smooth L1 loss and batch size 192. The exported checkpoint is step 350. Seed 126, learning rate 0.0015, Gaussian feature noise of 0.012 and a loss transition at 0.14 reproduce the original recipe. Only the neural head is trained. Surface fitting is a runtime procedure.
+
+Mean fingertip error compares five forward-kinematic endpoints against validation targets in the wrist frame. The [published checkpoint](training/reference_loss.json) scored 16.74 mm. A [CPU rerun](training/cpu_loss.json) using PyTorch 2.9.1 selected step 350 at 16.73 mm. Numerical results can vary across devices and versions. These errors measure pose accuracy, not grasp success.
 
 The integrated demo passed static checks at 12 of 12 reference placements and 24 of 32 sideways carton placements across four angles. All eight sampled slide positions passed at the default side angle. These are development checks with fitted seeds, not a blind generalization benchmark. The separate upright carton translation sweep passed only the original position out of seven. Moving the mesh through a fixed palm cannot be resolved by curling fingers. Other failures include crossing digits and inadequate opposing contact.
 
