@@ -14,7 +14,7 @@ datasets:
 
 Predict the 15 finger rotations of a SOMA77 right hand from a 3D surface and wrist transform. Explore how the hand responds as you move the surface in a local WebGL demo.
 
-[Download the standalone demo](https://github.com/matbeedotcom/ardy-hand-lab/releases/download/v1.0.0/ARDY.html) · [Source](https://github.com/matbeedotcom/ardy-hand-lab) · [Model weights](https://huggingface.co/matbee/ardy-hand-lab)
+[Download the standalone demo](https://github.com/matbeedotcom/ardy-hand-lab/releases/download/v1.0.0/ARDY.html) Â· [Source](https://github.com/matbeedotcom/ardy-hand-lab) Â· [Model weights](https://huggingface.co/matbee/ardy-hand-lab)
 
 ![Hand Lab fitting the side of a carton](preview.png)
 
@@ -59,6 +59,30 @@ The default wrist frame is the identity at the origin. For world-space points, s
 - web/surface.js fits the fingers at runtime. It uses the current relative transform, local distances, a shared bank of pose seeds, separation penalties and joint search. It can reuse a fitted pose when its surface profile matches. The solver is code and requires the geometry package.
 - web/geometry.json contains the hand, demo meshes, precomputed distance fields, sampled points and pose seeds. The browser accepts these bundled objects. Arbitrary point clouds are supported through Python for raw inference.
 - The hand is fixed during translation. There is no automatic wrist planning, body generation, force simulation or guarantee of stable contact. This is an animation research prototype.
+
+## Convert MANO rotations to SOMA77
+
+Use [mano_to_soma.py](mano_to_soma.py) with **right-hand joint rotations**. It uses the fixed [training calibration](training/mano_to_soma.json). The released dataset already contains converted labels. No MANO or SMPL-X model files are required.
+
+```python
+import numpy as np
+from mano_to_soma import convert
+
+# Two frames of identity quaternions in scalar-first order.
+pose = np.zeros((2, 16, 4))
+pose[..., 0] = 1
+out = convert(pose, translation=np.zeros((2, 3)))
+print(out["fingers"].shape, out["y"].shape)  # (2, 15, 3, 3) (2, 45)
+```
+
+For the command line, save a numeric NPZ with a required `pose` array and optional `translation`. Run `python mano_to_soma.py input.npz converted.npz`. The destination must be new. Pickle inputs and shape or PCA coefficients are unsupported.
+
+- Each frame starts with a global wrist rotation, followed by three local rotations per digit in MANO order (index, middle, little, ring, thumb). Supply scalar-first quaternions (16, 4), rotation vectors in radians (16, 3), or proper matrices (16, 3, 3). Leading batch or time dimensions are preserved.
+- For OakInk2 numeric annotations, stack the per-frame rh__pose_coeffs[0] and rh__tsl[0] from raw_mano as pose and translation. Use metres in the same coordinate system as the global wrist. Do not apply a second hand mean.
+- The converter changes wrist and digit bases, reorders the ring and little fingers, and applies calibrated bends to the last two thumb joints. Output keys include wrist_R, optional wrist_t, 15 SOMA local matrices in fingers, the SOMA slots and 45 float32 label values in y. wrist_R is a global rotation. Convert it into the parent frame before assigning a local wrist rotation to joint 42.
+- This covers the calibrated hand mapping. It does not reconstruct mesh shape, solve arm IK, or reproduce the full motion selection and object registration pipeline.
+
+**Parity check.** We recovered the input rotations from intermediate motion tracks for all 11,604 archive rows and separately tested 12 frames directly from one OakInk2 annotation. Maximum absolute finger-label error in each check was 1.2e-7 radians. The public unit tests use synthetic inputs. The original recordings remain upstream.
 
 ## Train the finger predictor
 
