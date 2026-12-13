@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ARDY · Hand lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d171f;color:#edf5f6;font:15px 'Segoe UI',Arial,sans-serif}header,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}header{height:74px;padding:0 3%;border-bottom:1px solid #30414a;background:#121f29}b{font-weight:600}header strong{font:800 19px Arial;letter-spacing:3px}header span{color:#a7bac3;font-weight:400;letter-spacing:0;margin-left:18px;padding-left:19px;border-left:1px solid #40505a}main{display:grid;grid-template-columns:1fr 312px;height:calc(100dvh - 74px);min-height:560px}#view{position:relative;overflow:hidden;background:radial-gradient(ellipse at 48% 44%,#294552 0%,#162934 56%,#101c26 92%)}#view:before{content:'';position:absolute;inset:0;background:radial-gradient(#99c2cd38 .8px,transparent 1px) 0 0/26px 26px;mask-image:linear-gradient(#0009,transparent 44%,#0009)}
+canvas{width:100%;height:100%;position:absolute;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}aside{padding:26px 24px;background:#16242e;border-left:1px solid #33444d;overflow:auto}small,.caps{font:600 11px 'Segoe UI';letter-spacing:1.55px;text-transform:uppercase;color:#9db1ba}#live{color:#80e2ca;font-size:12px}#live:before{content:'●';margin-right:8px}button,select{font:600 14px 'Segoe UI';background:#243845;color:inherit;cursor:pointer;padding:11px 14px;border:1px solid #405460;border-radius:9px}select{width:100%;font-size:17px;margin:9px 0 12px}button:hover,select:hover{border-color:#83decd;background:#304d59}button:active{transform:translateY(1px)}button.primary{background:#77e0c8;color:#0b342e;border-color:transparent;flex:1}input{accent-color:#78e1ca;cursor:pointer}input[type=range]{width:100%;margin:15px 0 4px}input[type=checkbox]{width:18px;height:18px}hr{margin:23px 0;border:0;border-top:1px solid #354650}p{color:#a6bac4;font-size:13px;line-height:1.55;margin:9px 0}output{font:13px Consolas;color:#82e1cb}#hud{position:absolute;top:26px;left:30px;pointer-events:none}h1{font-size:29px;font-weight:600;margin:6px 0}#state{color:#8ee5ce}footer{position:absolute;bottom:20px;left:3%;right:3%;color:#c1d2d9;font-size:13px;pointer-events:none}footer button{pointer-events:auto;background:#152730b8}#error{color:#ffbd97}#perf{color:#9db1ba;font:12px Consolas}#draghelp{max-width:460px}.end{color:#aac0c9;font-size:12px}
+@media(max-width:760px){header{height:56px;padding:0 15px}main{display:block;height:auto}#view{height:54dvh;min-height:350px}aside{padding:18px}#hud{left:16px;top:12px}h1{font-size:21px}footer{font-size:11px;bottom:10px}#perf{display:none}hr{margin:15px 0}}
+
+#turns{display:flex;gap:4px;margin:10px 0 12px}
+#turns button{flex:1;font-size:13px;padding:7px 5px}
+#turns button[aria-pressed=true]{background:#23514e;color:#98f5df;border-color:#61b7a7}
+.axis{display:grid;grid-template-columns:39px 1fr 43px;align-items:center;gap:7px;font-size:13px;margin:9px 0}
+.axis input[type=range]{margin:0}.axis output{text-align:right}
+#resetAngles{padding:3px 6px;font-size:12px;background:none;border:0;color:#86dfce}
+aside{padding-top:19px}hr{margin:16px 0}
+</style>
+<header><div><strong>ARDY</strong><span>Hand lab</span></div><div class="row"><div id="perf"></div><b id="live">Local inference</b></div></header>
+<main><section id="view"><canvas id="stage" aria-label="Interactive 3D hand and object"></canvas>
+<div id="hud"><small>Right hand &nbsp; / &nbsp; SOMA77</small><h1 id="title"></h1><div id="state"></div><p id="error"></p></div>
+<footer><div id="draghelp">Drag the object freely. Drag the background to orbit. Scroll to zoom.</div><button id="home">Reset view</button></footer></section>
+<aside><label class="caps" for="choice">Object library</label><select id="choice"></select>
+<div class="row"><button id="hold" class="primary">Bring to hand</button><button id="release">Release</button></div>
+<div id="sideControls" hidden style="margin-top:16px">
+<div class="row"><label for="side">Side grasp</label><input type="checkbox" id="side"></div>
+<div id="slideControls" hidden><div class="row"><label for="slide">Slide along object</label><output id="slideValue"></output></div>
+<input id="slide" type="range" min="-25" max="170" value="90">
+<div class="row end"><span>Top</span><span>Base</span></div></div></div>
+<hr><div class="row"><small>Rotate</small><button id="resetAngles">Reset angles</button></div>
+<div id="turns" role="group" aria-label="Rotate"><button aria-pressed="true">Object</button><button aria-pressed="false">Hand</button><button aria-pressed="false">Both</button></div>
+<label class="axis">Pitch<input id="pitch" type="range" min="-180" max="180" value="0"><output>0°</output></label>
+<label class="axis">Yaw<input id="yaw" type="range" min="-180" max="180" value="0"><output>0°</output></label>
+<label class="axis">Roll<input id="roll" type="range" min="-180" max="180" value="0"><output>0°</output></label>
+<hr><div class="row"><label for="approach">Approach</label><output id="distance"></output></div><input type="range" id="approach" min="0" max="100" value="0"><div class="row end"><span>Away</span><span>At grip</span></div>
+<br><div class="row"><label for="depth">Depth</label><output id="depthval"></output></div><input type="range" id="depth" min="-200" max="200" value="0">
+<div class="row end"><span>Behind</span><span>Toward you</span></div>
+<hr><div class="row"><label for="assist">Surface fit</label><input id="assist" type="checkbox" checked></div>
+<p>Fit fingers to nearby surfaces. Switch off to see the neural prediction alone.</p>
+
+<hr><small>Pose preview</small><p>Move the object away to open the fingers. The wrist stays in place during a drag. A close fit does not guarantee a stable hold.</p>
+</aside></main>
+<script>
+'use strict';
+const D=/*ASSETS*/, $=id=>document.getElementById(id), canvas=$('stage');
+window.onerror=(m)=>{$('error').textContent=m;$('live').textContent='Unavailable'};
+const decode=s=>new Float32Array(Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer);
+const fixed=decode(D.fixed),bind=decode(D.bind),grid=decode(D.grid),net=D.net;
+for(const k in net)net[k]=decode(net[k]);
+const add=(a,b)=>a.map((x,i)=>x+b[i]),sub=(a,b)=>a.map((x,i)=>x-b[i]),mul=(a,s)=>a.map(x=>x*s),dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],length3=a=>Math.hypot(...a),unit=a=>mul(a,1/length3(a)),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],mix=(a,b,t)=>add(mul(a,1-t),mul(b,t)),clamp=x=>Math.min(1,Math.max(0,x)),smooth=x=>clamp(x)**2*(3-2*clamp(x));
+const eye=[[1,0,0],[0,1,0],[0,0,1]],rows=(M,v)=>M.map(r=>dot(r,v)),mm=(A,B)=>A.map(r=>r.map((_,i)=>r[0]*B[0][i]+r[1]*B[1][i]+r[2]*B[2][i]));
+function rot(v){
+ const a=length3(v);if(a<1e-8)return eye;
+ const [x,y,z]=unit(v),c=Math.cos(a),s=Math.sin(a),d=1-c;
+ return [[c+x*x*d,x*y*d-z*s,x*z*d+y*s],[y*x*d+z*s,c+y*y*d,y*z*d-x*s],[z*x*d-y*s,z*y*d+x*s,c+z*z*d]];
+}
+function skin(pose,weights=bind,bones=null){
+ const G=[eye],P=[[0,0,0]],out=fixed.slice();
+ for(let j=1;j<25;j++){
+  const k=D.parent[j],i=D.slots.indexOf(j);
+  G[j]=i<0?mm(G[k],D.rest[j]):mm(G[k],rot(pose.slice(i*3,i*3+3)));
+  P[j]=add(P[k],rows(G[k],D.delta[j]));
+ }
+ if(bones)bones.P=P;
+ for(let a=0;a<weights.length;a+=6){
+  const idx=3*weights[a],j=weights[a+1],x=weights[a+2],y=weights[a+3],z=weights[a+4],w=weights[a+5];
+  for(let k=0;k<3;k++){const r=G[j][k];out[idx+k]+=r[0]*x+r[1]*y+r[2]*z+w*P[j][k]}
+ }
+ return out;
+}
+function nearest(c,x,y,z,l,h,k,best){
+ if(h<=l)return best;
+ const m=(l+h)>>1,i=3*m,dx=x-c[i],dy=y-c[i+1],dz=z-c[i+2],d=k===0?dx:k===1?dy:dz,next=(k+1)%3;
+ best=Math.min(best,dx*dx+dy*dy+dz*dz);
+ best=nearest(c,x,y,z,d<0?l:m+1,d<0?m:h,next,best);
+ return d*d<best?nearest(c,x,y,z,d<0?m+1:l,d<0?h:m,next,best):best;
+}
+function predict(cloud,t){
+ // Transform hand-local probes into the original mesh frame to keep the spatial index valid.
+ const inv=transpose(objectR),relative=mm(inv,handR);
+ const shift=sub(object.target,add(rows(relative,object.target),rows(inv,t)));
+ let x=new Float32Array(576);
+ for(let i=0;i<x.length;i++){
+  const j=i*3,point=add(rows(relative,grid.subarray(j,j+3)),shift);
+  const d=nearest(cloud,point[0],point[1],point[2],0,cloud.length/3,0,.0049);
+  x[i]=(1-Math.sqrt(d)/.07)**2;
+ }
+ for(const layer of [0,3,5]){
+  const w=net[layer+'.weight'],y=net[layer+'.bias'].slice();
+  for(let i=0,a=0;i<y.length;i++){
+   let v=y[i];for(let j=0;j<x.length;j++)v+=x[j]*w[a++];
+   y[i]=layer===5?v+net.mean[i]:v/(1+Math.exp(-v));
+  }
+  x=y;
+ }
+ return Array.from(x);
+}
+/*SOLVER*/
+const gl=canvas.getContext('webgl',{antialias:true,alpha:true});
+if(!gl)throw Error('Enable WebGL in your browser to view the hand.');
+const program=gl.createProgram();
+function shader(type,src){
+ const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);
+ if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
+ gl.attachShader(program,s);
+}
+shader(gl.VERTEX_SHADER,`attribute vec3 pos,normal;
+uniform vec3 right,up,cam,offset,center,pivot,rx,ry,rz;
+uniform vec2 scale;
+varying vec3 n;
+void main(){
+mat3 inverseRotation=mat3(rx,ry,rz);
+vec3 v=(pos-pivot)*inverseRotation+pivot+offset-center;
+vec3 worldNormal=normal*inverseRotation;
+gl_Position=vec4(dot(v,right)*scale.x,dot(v,up)*scale.y,-dot(v,cam),1.);
+n=vec3(dot(worldNormal,right),dot(worldNormal,up),dot(worldNormal,cam));
+}`);
+shader(gl.FRAGMENT_SHADER,`precision mediump float;
+varying vec3 n; uniform vec3 pigment;
+void main(){
+vec3 N=normalize(n);if(N.z<0.)N=-N;
+vec3 L=normalize(vec3(-.5,.9,.7));
+float diff=max(dot(N,L),0.);
+float rim=pow(1.-abs(N.z),3.);
+float spec=pow(max(dot(normalize(L+vec3(0.,0.,1.)),N),0.),24.);
+gl_FragColor=vec4(pigment*(.52+.55*diff+.07*N.y)+.15*spec+.14*rim,1.);
+}`);
+gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+gl.useProgram(program);gl.enable(gl.DEPTH_TEST);
+const uniform=k=>gl.getUniformLocation(program,k),vec=(k,a)=>gl.uniform3fv(uniform(k),a);
+function geometry(groups){
+ return {groups:groups.map(([f,c])=>{
+  const b=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,b);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(f),gl.STATIC_DRAW);
+  return {b,f,c:mul(c,1/255)};
+ }),pos:gl.createBuffer(),normal:gl.createBuffer()};
+}
+function update(m,v){
+ const n=new Float32Array(v.length);
+ for(const {f} of m.groups)for(let i=0;i<f.length;i+=3){
+  const a=3*f[i],b=3*f[i+1],c=3*f[i+2];
+  const x=v[b]-v[a],y=v[b+1]-v[a+1],z=v[b+2]-v[a+2],u=v[c]-v[a],w=v[c+1]-v[a+1],r=v[c+2]-v[a+2];
+  for(const k of [a,b,c]){n[k]+=y*r-z*w;n[k+1]+=z*u-x*r;n[k+2]+=x*w-y*u}
+ }
+ for(let i=0;i<n.length;i+=3){const d=Math.hypot(n[i],n[i+1],n[i+2])||1;n[i]/=d;n[i+1]/=d;n[i+2]/=d}
+ for(const k of ['pos','normal']){gl.bindBuffer(gl.ARRAY_BUFFER,m[k]);gl.bufferData(gl.ARRAY_BUFFER,k==='pos'?v:n,gl.DYNAMIC_DRAW)}
+}
+function draw(m,t,R){
+ vec('pivot',object.target);vec('rx',R[0]);vec('ry',R[1]);vec('rz',R[2]);
+ vec('offset',t);
+ for(const k of ['pos','normal']){
+  const i=gl.getAttribLocation(program,k);gl.enableVertexAttribArray(i);gl.bindBuffer(gl.ARRAY_BUFFER,m[k]);gl.vertexAttribPointer(i,3,gl.FLOAT,false,0,0);
+ }
+ for(const {b,f,c} of m.groups){vec('pigment',c);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,b);gl.drawElements(gl.TRIANGLES,f.length,gl.UNSIGNED_SHORT,0)}
+}
+const hand=geometry([[D.faces,[245,178,112]]]),zero=[0,0,0];
+const choice=$('choice'),approach=$('approach'),depth=$('depth'),assist=$('assist');
+let object,away,offset,center,width,cam,right,up,px,yaw,pitch,zoom,drag,animation,dirty=true,pose=D.open.slice(),pred=D.open.slice(),ms=0;
+D.objects.forEach((o,i)=>choice.add(new Option(o.name,i)));
+let mode=0,angles,handR,objectR,sideR=eye,pending=false;
+const slide=$('slide'),side=$('side');
+function lane(){
+ if(!side.checked)return zero;
+ const mid=sub([-.086,-.078,0],object.target);
+ return add(mid,mul(rows(objectR,object.field.Q[1]),Number(slide.value)*.001));
+}
+const transpose=M=>M.map((r,i)=>M.map(row=>row[i]));
+const axes=['pitch','yaw','roll'].map($),modes=Array.from($('turns').children);
+function orientation(degrees){
+ const [x,y,z]=degrees.map(a=>a*Math.PI/180);
+ return mm(rot([0,0,z]),mm(rot([0,y,0]),rot([x,0,0])));
+}
+function syncAngles(){
+ const [o,h,both]=angles.map(orientation);
+ handR=mm(both,h);objectR=mm(both,mm(o,sideR));
+ axes.forEach((a,i)=>{a.value=angles[mode][i];a.nextElementSibling.textContent=a.value+'°'});
+ modes.forEach((b,i)=>b.setAttribute('aria-pressed',i===mode));
+}
+axes.forEach((a,i)=>a.oninput=()=>{animation=null;const prev=sub(offset,lane());angles[mode][i]=Number(a.value);syncAngles();setOffset(add(prev,lane()))});
+modes.forEach((b,i)=>b.onclick=()=>{mode=i;syncAngles()});
+function clearAngles(){angles=Array.from({length:3},()=>[0,0,0]);syncAngles()}
+$('resetAngles').onclick=()=>{animation=null;const prev=sub(offset,lane());clearAngles();setOffset(add(prev,lane()))};
+function basis(){
+ cam=[Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch)];
+ right=unit(cross([0,1,0],cam));up=cross(cam,right);
+ px=Math.min(canvas.clientWidth,canvas.clientHeight*1.28)*zoom/width;
+}
+function screen(p){const d=sub(p,center);return [canvas.clientWidth/2+px*dot(d,right),canvas.clientHeight/2-px*dot(d,up)]}
+function home(){
+ yaw=-.35;pitch=.36;zoom=1;
+ if(object.kind==='wrap'){yaw=-1.28;pitch=.55}
+ if(side.checked){yaw=-1.18;pitch=.39}
+ if(object.kind==='edge'){yaw=-1.04;pitch=.26}
+ basis();dirty=true;
+ if(offset){depth.value=Math.round(1000*dot(offset,cam));$('depthval').textContent=depth.value+' mm'}
+}
+function select(){
+ animation=null;drag=null;sideR=eye;side.checked=false;clearAngles();object=D.objects[choice.selectedIndex];
+ const tall=object.field.shape[1]*object.field.step>.17&&object.kind==='body';
+ $('sideControls').hidden=!tall;$('slideControls').hidden=true;
+ if(!object.mesh){
+  object.mesh=geometry(object.groups);object.points=decode(object.v);object.cloudData=decode(object.cloud);
+  update(object.mesh,object.points);
+ }
+ const p=object.points;
+ home();away=add(mul(right,.138),mul(up,-.098));
+ const lo=[-.21,-.14,-.08],hi=[.08,.06,.08];
+ for(let i=0;i<p.length;i++){const k=i%3;lo[k]=Math.min(lo[k],p[i],p[i]+away[k]);hi[k]=Math.max(hi[k],p[i],p[i]+away[k])}
+ center=mix(lo,hi,.5);width=Math.max(.46,1.22*length3(sub(hi,lo)));
+ pose=D.open.slice();pred=pose.slice();update(hand,skin(pose));
+ $('title').textContent=object.name;
+ home();setOffset(away);
+ if(tall){side.checked=true;side.onchange()}
+
+}
+side.onchange=()=>{
+ animation=null;
+ sideR=side.checked?mm(rot([0,0,Math.PI/3]),mm(rot([Math.PI/2,0,0]),object.field.Q)):eye;
+ clearAngles();$('slideControls').hidden=!side.checked;
+ slide.value=90;
+ if(side.checked){center=[-.095,-.06,0];width=.51}
+ home();away=add(mul(right,.16),mul(up,-.13));setOffset(lane());
+};
+slide.oninput=()=>{animation=null;setOffset(lane())};
+function setOffset(t){
+ offset=t;dirty=true;pending=true;
+ const d=length3(sub(t,lane()));
+ $('slideValue').textContent=slide.value+' mm';
+ approach.value=100*clamp(1-d/length3(away));
+ $('distance').textContent=approach.value+'%';
+ depth.value=Math.round(1000*dot(t,cam));
+ $('depthval').textContent=depth.value+' mm';
+}
+function solveFrame(){
+ pending=false;
+ const start=performance.now(),q=geometryQuery(offset);
+ const a=smooth((65-q.gap)/40);
+ let label='Open hand';
+ pred=D.open;
+ if(a>0){
+  const prior=predict(object.cloudData,offset);
+  const fit=assist.checked?fitSurface(q,prior):null;
+  pred=mix(D.open,fit?fit.pose:prior,a);
+  if(!fit)label='Live prediction';
+  else if(fit.palmGap< -3||Math.min(...fit.gap)< -4)label='Overlap · move object outward';
+  else if(a>.99&&fit.gap[4]<3&&Math.min(...fit.gap.slice(0,4))<3)label='Surface fit · thumb and fingers near';
+  else label='Following surface';
+ }
+ ms=performance.now()-start;
+ $('state').textContent=label;
+ $('perf').textContent=a>0?ms.toFixed(1)+' ms   /   pose':'';
+}
+function refresh(){
+ const ratio=Math.min(devicePixelRatio,2),w=canvas.clientWidth,h=canvas.clientHeight;
+ if(canvas.width!==Math.round(w*ratio)||canvas.height!==Math.round(h*ratio)){
+  canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);
+ }
+ basis();gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ vec('right',right);vec('up',up);vec('cam',cam);vec('center',center);gl.uniform2f(uniform('scale'),2*px/w,2*px/h);
+ draw(hand,zero,handR);draw(object.mesh,offset,objectR);
+ dirty=false;
+}
+let last=0;
+function frame(t){
+ if(animation){
+  const a=clamp((t-animation.start)/1100);setOffset(mix(animation.from,animation.to,smooth(a)));if(a===1)animation=null;
+ }
+ if(pending)solveFrame();
+ const dt=Math.min(100,t-last);last=t;
+ if(pred.some((v,i)=>Math.abs(v-pose[i])>1e-5)){
+  pose=mix(pose,pred,1-Math.exp(-dt/38));update(hand,skin(pose));dirty=true;
+ }
+ if(dirty)refresh();requestAnimationFrame(frame);
+}
+function releaseVector(){
+ // Move clear even when the selected prop extends back across the hand.
+ let v=away;
+ for(let i=0;i<6&&geometryQuery(add(lane(),v)).gap<66;i++)v=add(v,mul(up,-.035));
+ return v;
+}
+function moveTo(to){animation={start:performance.now(),from:offset,to}}
+$('hold').onclick=()=>moveTo(lane());$('release').onclick=()=>moveTo(add(lane(),releaseVector()));
+choice.onchange=select;$('home').onclick=home;
+assist.onchange=()=>setOffset(offset);
+approach.oninput=()=>{animation=null;setOffset(add(lane(),mul(away,1-approach.value/100)))};
+depth.oninput=()=>{animation=null;setOffset(add(offset,mul(cam,depth.value/1000-dot(offset,cam))))};
+canvas.oncontextmenu=e=>e.preventDefault();
+canvas.onpointerdown=e=>{
+ animation=null;canvas.setPointerCapture(e.pointerId);
+ const rect=canvas.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;
+ // Hit-test the projected triangles, including large flat faces with no interior vertices.
+ const p=object.points,proj=[];
+ for(let i=0;i<p.length;i+=3){
+  const [u,v]=screen(add(add(offset,object.target),rows(objectR,sub([p[i],p[i+1],p[i+2]],object.target))));
+  proj.push([u-x,v-y]);
+ }
+ const det=(a,b)=>a[0]*b[1]-a[1]*b[0];
+ let hit=proj.some(([a,b])=>a*a+b*b<100);
+ for(const [f] of object.groups)for(let i=0;!hit&&i<f.length;i+=3){
+  const a=proj[f[i]],b=proj[f[i+1]],c=proj[f[i+2]];
+  const u=det(a,b),v=det(b,c),w=det(c,a);
+  hit=Math.abs(u+v+w)>.001&&((u>=0&&v>=0&&w>=0)||(u<=0&&v<=0&&w<=0));
+ }
+ drag={x:e.clientX,y:e.clientY,orbit:e.button!==0||e.shiftKey||!hit,start:offset,yaw,pitch};
+};
+canvas.onpointermove=e=>{
+ if(!drag)return;
+ const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+ if(drag.orbit){
+  yaw=drag.yaw+dx*.009;pitch=Math.max(-1.48,Math.min(1.48,drag.pitch+dy*.009));basis();dirty=true;
+  depth.value=Math.round(dot(cam,offset)*1000);$('depthval').textContent=depth.value+' mm';return;
+ }
+ let t=add(drag.start,add(mul(right,dx/px),mul(up,-dy/px)));
+ if(length3(t)>.45)t=mul(t,.45/length3(t));
+
+ setOffset(t);
+};
+canvas.onlostpointercapture=()=>drag=null;
+canvas.onwheel=e=>{e.preventDefault();zoom=Math.max(.55,Math.min(3.5,zoom*Math.exp(-e.deltaY*.001)));dirty=true};
+window.onresize=()=>dirty=true;
+choice.value='7';select();requestAnimationFrame(frame);
+</script></html>
+
