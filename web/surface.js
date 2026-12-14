@@ -10,11 +10,11 @@ const sampleIds=active.filter((_,i)=>i%3===0);
 const sparse=Array.from({length:fixed.length/3},()=>[]);
 for(let i=0;i<bind.length;i+=6)sparse[bind[i]].push(i);
 const links=new Float32Array(sampleIds.flatMap(i=>sparse[i].flatMap(k=>Array.from(bind.subarray(k,k+6)))));
-function geometryQuery(t,canonical=false){
+function geometryQuery(t,canonical=false,R=handR,wrist=zero){
  const f=object.field;
  f.sdf??=new Int8Array(Uint8Array.from(atob(f.values),c=>c.charCodeAt(0)).buffer);
- const inv=canonical?eye:transpose(objectR),relative=canonical?eye:mm(inv,handR);
- const shift=sub(object.target,add(rows(relative,object.target),rows(inv,t)));
+ const inv=canonical?eye:transpose(objectR),relative=canonical?eye:mm(inv,R);
+ const shift=add(object.target,sub(rows(inv,sub(wrist,t)),rows(relative,object.target)));
  const M=mm(f.Q,relative).flat().map(x=>x/f.step);
  const B=mul(sub(rows(f.Q,shift),f.origin),1/f.step);
  const [nx,ny,nz]=f.shape,N=ny*nz,S=f.sdf;

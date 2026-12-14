@@ -13,38 +13,51 @@ canvas{width:100%;height:100%;position:absolute;touch-action:none;cursor:grab}ca
 .axis input[type=range]{margin:0}.axis output{text-align:right}
 #resetAngles{padding:3px 6px;font-size:12px;background:none;border:0;color:#86dfce}
 aside{padding-top:19px}hr{margin:16px 0}
+[hidden]{display:none!important}
+#gripModes{display:flex;gap:6px;margin-bottom:14px}
+#gripModes button{flex:1;padding:9px 4px}
+#gripModes [aria-pressed=true]{background:#77e0c8;color:#0b342e}
+#stats{color:#9bdcca}
+#legend{display:flex;gap:14px;font-size:13px;font-weight:600}
+#legend span:first-child{color:#9fbeff}#legend span:last-child{color:#ffc48c}
+#legend span:before{content:'';display:inline-block;background:currentColor;width:9px;height:9px;border-radius:50%;margin-right:6px}
+#hud{max-width:96%}
+@media(max-width:760px){#state,#legend{font-size:12px}#error:empty{display:none}footer button{white-space:nowrap}header span{padding-left:10px;margin-left:10px}}
 </style>
 <header><div><strong>ARDY</strong><span>Hand lab</span></div><div class="row"><div id="perf"></div><b id="live">Local inference</b></div></header>
-<main><section id="view"><canvas id="stage" aria-label="Interactive 3D hand and object"></canvas>
-<div id="hud"><small>Right hand &nbsp; / &nbsp; SOMA77</small><h1 id="title"></h1><div id="state"></div><p id="error"></p></div>
+<main><section id="view"><canvas id="stage" aria-label="Interactive left and right SOMA77 hands sharing one object"></canvas>
+<div id="hud"><div id="legend"><span>Left hand</span><span>Right hand</span></div><h1 id="title"></h1><div id="state"></div><p id="error"></p></div>
 <footer><div id="draghelp">Drag the object freely. Drag the background to orbit. Scroll to zoom.</div><button id="home">Reset view</button></footer></section>
 <aside><label class="caps" for="choice">Object library</label><select id="choice"></select>
-<div class="row"><button id="hold" class="primary">Bring to hand</button><button id="release">Release</button></div>
+<div id="gripModes"><button id="ideal" aria-pressed="true">Ideal grip</button><button id="manual" aria-pressed="false">Free drag</button></div>
+<div id="results"><div class="row"><b id="ranking"></b><button id="nextGrip">Next grip</button></div><p id="stats"></p></div>
+<div id="free">
+<div class="row"><button id="hold" class="primary">Bring to hands</button><button id="release">Release</button></div>
 <div id="sideControls" hidden style="margin-top:16px">
 <div class="row"><label for="side">Side grasp</label><input type="checkbox" id="side"></div>
 <div id="slideControls" hidden><div class="row"><label for="slide">Slide along object</label><output id="slideValue"></output></div>
 <input id="slide" type="range" min="-25" max="170" value="90">
 <div class="row end"><span>Top</span><span>Base</span></div></div></div>
-<hr><div class="row"><small>Rotate</small><button id="resetAngles">Reset angles</button></div>
+</div><hr><div class="row"><small>Rotate</small><button id="resetAngles">Reset angles</button></div>
 <div id="turns" role="group" aria-label="Rotate"><button aria-pressed="true">Object</button><button aria-pressed="false">Hand</button><button aria-pressed="false">Both</button></div>
 <label class="axis">Pitch<input id="pitch" type="range" min="-180" max="180" value="0"><output>0°</output></label>
 <label class="axis">Yaw<input id="yaw" type="range" min="-180" max="180" value="0"><output>0°</output></label>
 <label class="axis">Roll<input id="roll" type="range" min="-180" max="180" value="0"><output>0°</output></label>
-<hr><div class="row"><label for="approach">Approach</label><output id="distance"></output></div><input type="range" id="approach" min="0" max="100" value="0"><div class="row end"><span>Away</span><span>At grip</span></div>
+<hr><div id="approachPanel"><div class="row"><label for="approach">Approach</label><output id="distance"></output></div><input type="range" id="approach" min="0" max="100" value="0"><div class="row end"><span>Away</span><span>At grip</span></div></div>
 <br><div class="row"><label for="depth">Depth</label><output id="depthval"></output></div><input type="range" id="depth" min="-200" max="200" value="0">
 <div class="row end"><span>Behind</span><span>Toward you</span></div>
 <hr><div class="row"><label for="assist">Surface fit</label><input id="assist" type="checkbox" checked></div>
-<p>Fit fingers to nearby surfaces. Switch off to see the neural prediction alone.</p>
+<p>Switch off to compare the two trained finger models without fitting.</p><div id="manualHelp">
 
-<hr><small>Pose preview</small><p>Move the object away to open the fingers. The wrist stays in place during a drag. A close fit does not guarantee a stable hold.</p>
-</aside></main>
+<hr><small>Pose preview</small><p>Move the object away to open the fingers. Both wrists stay in place during a drag. A close fit does not guarantee a stable hold.</p>
+</div><div id="idealHelp"><hr><small>Wrist selection</small><p>Rotate the object to find the best grip. Use Wrist bias to favor a different approach while keeping the object still.</p><p>The demo ranks right-hand grips and finds room for the left hand. Small props may leave one hand hovering. This preview does not test arm reach or grip strength.</p></div></aside></main>
 <script>
 'use strict';
 const D=/*ASSETS*/, $=id=>document.getElementById(id), canvas=$('stage');
 window.onerror=(m)=>{$('error').textContent=m;$('live').textContent='Unavailable'};
 const decode=s=>new Float32Array(Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer);
-const fixed=decode(D.fixed),bind=decode(D.bind),grid=decode(D.grid),net=D.net;
-for(const k in net)net[k]=decode(net[k]);
+const fixed=decode(D.fixed),bind=decode(D.bind);
+for(const head of [D.right,D.left])for(const k in head)head[k]=decode(head[k]);
 const add=(a,b)=>a.map((x,i)=>x+b[i]),sub=(a,b)=>a.map((x,i)=>x-b[i]),mul=(a,s)=>a.map(x=>x*s),dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],length3=a=>Math.hypot(...a),unit=a=>mul(a,1/length3(a)),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],mix=(a,b,t)=>add(mul(a,1-t),mul(b,t)),clamp=x=>Math.min(1,Math.max(0,x)),smooth=x=>clamp(x)**2*(3-2*clamp(x));
 const eye=[[1,0,0],[0,1,0],[0,0,1]],rows=(M,v)=>M.map(r=>dot(r,v)),mm=(A,B)=>A.map(r=>r.map((_,i)=>r[0]*B[0][i]+r[1]*B[1][i]+r[2]*B[2][i]));
 function rot(v){
@@ -73,10 +86,12 @@ function nearest(c,x,y,z,l,h,k,best){
  best=nearest(c,x,y,z,d<0?l:m+1,d<0?m:h,next,best);
  return d*d<best?nearest(c,x,y,z,d<0?m+1:l,d<0?h:m,next,best):best;
 }
-function predict(cloud,t){
- // Transform hand-local probes into the original mesh frame to keep the spatial index valid.
- const inv=transpose(objectR),relative=mm(inv,handR);
- const shift=sub(object.target,add(rows(relative,object.target),rows(inv,t)));
+function predict(cloud,t,R,wrist,net){
+ // R maps canonical render coordinates to world space. Undo its reflection
+ // when mapping the native left model's own wrist-local probes into the mesh.
+ const grid=net.grid,inv=transpose(objectR);
+ const relative=mm(inv,net===D.left?mm(R,mirrorX):R);
+ const shift=add(object.target,sub(rows(inv,sub(wrist,t)),rows(mm(inv,R),object.target)));
  let x=new Float32Array(576);
  for(let i=0;i<x.length;i++){
   const j=i*3,point=add(rows(relative,grid.subarray(j,j+3)),shift);
@@ -91,7 +106,8 @@ function predict(cloud,t){
   }
   x=y;
  }
- return Array.from(x);
+ // Local rotation vectors are axial. Reflect Y and Z for the shared skin.
+ return Array.from(x,(v,i)=>net===D.left&&i%3?-v:v);
 }
 /*SOLVER*/
 const gl=canvas.getContext('webgl',{antialias:true,alpha:true});
@@ -151,15 +167,113 @@ function draw(m,t,R){
  for(const {b,f,c} of m.groups){vec('pigment',c);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,b);gl.drawElements(gl.TRIANGLES,f.length,gl.UNSIGNED_SHORT,0)}
 }
 const hand=geometry([[D.faces,[245,178,112]]]),zero=[0,0,0];
+const mirrorX=[[-1,0,0],[0,1,0],[0,0,1]];
+const leftHand=geometry([[D.faces,[126,173,255]]]);
+let leftPose=D.open,leftPred=D.open,leftR=mirrorX,leftOffset=zero;
 const choice=$('choice'),approach=$('approach'),depth=$('depth'),assist=$('assist');
 let object,away,offset,center,width,cam,right,up,px,yaw,pitch,zoom,drag,animation,dirty=true,pose=D.open.slice(),pred=D.open.slice(),ms=0;
 D.objects.forEach((o,i)=>choice.add(new Option(o.name,i)));
 let mode=0,angles,handR,objectR,sideR=eye,pending=false;
 const slide=$('slide'),side=$('side');
-function lane(){
+let ideal=true,rankIndex=0,wristOffset=zero,wristRotation=eye,selectedGrip;
+function switchMode(active){
+ ideal=active;animation=null;drag=null;
+ for(const id of ['manualHelp','approachPanel','free'])$(id).hidden=ideal;
+ for(const id of ['results','idealHelp'])$(id).hidden=!ideal;
+ $('ideal').setAttribute('aria-pressed',ideal);
+ $('manual').setAttribute('aria-pressed',!ideal);
+ modes[1].textContent=ideal?'Wrist bias':'Hands';
+ $('live').textContent=ideal?'Local ranking':'Local inference';
+ mode=0;syncAngles();setOffset(offset);
+}
+$('ideal').onclick=()=>switchMode(true);
+$('manual').onclick=()=>switchMode(false);
+$('nextGrip').onclick=()=>{
+ rankIndex=(rankIndex+1)%D.grasps[object.name].length;
+ pending=dirty=true;
+};
+function solveWrist(){
+ const c=object.target,ref=sub(c,rows(handR,c)),start=performance.now();
+ const ranked=D.grasps[object.name].map(g=>{
+  const R=mm(objectR,g.R),w=add(add(c,offset),rows(objectR,sub(g.t,c)));
+  const delta=mm(transpose(handR),R);
+  const turn=Math.acos(Math.max(-1,Math.min(1,(delta[0][0]+delta[1][1]+delta[2][2]-1)/2)));
+  const cost=turn+4*length3(sub(w,ref))+.22*g.depth-.24*g.pairs.length-.08*g.near;
+  return {g,R,w,turn,cost};
+ }).sort((a,b)=>a.cost-b.cost);
+ selectedGrip=ranked[rankIndex];
+ const {g,R,w,turn}=selectedGrip;
+ // The shader pivots about c. Place the wrist's local origin at w.
+ wristRotation=R;wristOffset=add(sub(w,c),rows(R,c));
+ const support=supportWrist(g.R,g.t,g.pose);
+ leftR=mm(objectR,support.R);
+ leftOffset=add(offset,add(rows(objectR,sub(support.t,c)),rows(leftR,c)));
+ // Rigid changes of the entire pair leave both probe inputs unchanged.
+ const key=assist.checked?'fitted':'raw';
+ if(!support[key]){
+  const prior=predict(object.cloudData,offset,R,wristOffset,D.right);
+  const q=geometryQuery(offset,false,leftR,leftOffset);
+  support[key]=[assist.checked?g.pose:prior,follow(q,leftR,leftOffset,D.left)];
+ }
+ const [r,l]=support[key];
+ if(pose!==r)update(hand,skin(r));
+ pose=pred=r;
+ if(leftPose!==l)update(leftHand,skin(l));
+ leftPose=leftPred=l;
+ $('perf').textContent=(performance.now()-start).toFixed(1)+' ms / pair';
+ $('state').textContent=assist.checked?(rankIndex?'Alternative grip':'Best ranked grip'):'Two neural predictions';
+ $('ranking').textContent='Grip '+(rankIndex+1)+' of '+ranked.length;
+ $('stats').textContent=Math.round(turn*180/Math.PI)+'° from preferred wrist · '+g.pairs.length+' opposing finger'+(g.pairs.length===1?'':'s');
+}
+// Choose a second wrist in object space. Reflect the first grip across
+// trial planes, then favor surface contact, clearance and separate fingers.
+// Reuse the result under rigid motion. No additional object is rendered.
+const supports=new WeakMap();
+function supportWrist(R,t,pose){
+ if(supports.has(pose))return supports.get(pose);
+ const bones={};skin(pose,links,bones);
+ // Include both forearm stubs, especially for small round objects.
+ const samples=bones.P.concat([[.025,0,0],[.055,0,0],[.085,0,0]]);
+ const points=samples.map(p=>add(t,rows(R,p)));
+ const base=geometryQuery(zero,true),c=object.mid;
+ const normals=[...eye,...object.field.Q];
+ if(length3(sub(t,c))>1e-6)normals.push(unit(sub(t,c)));
+ for(const a of [0,1,2])for(const b of [-.6,.6]){
+  normals.push(unit(add(eye[a],mul(eye[(a+1)%3],b))));
+ }
+ let best;
+ for(const n of normals)for(const delta of [0,.018,-.018,.04,-.04,.066,-.066]){
+  const H=eye.map(r=>sub(r,mul(n,2*dot(n,r))));
+  const A=mm(H,R),w=add(add(c,rows(H,sub(t,c))),mul(n,delta));
+  let penalty=0,near=0;
+  for(const [i,p] of samples.entries()){
+   const u=add(w,rows(A,p));
+   let d=Infinity;
+   for(const [j,other] of points.entries()){
+    const radii=(i>=25||i===0?32:13)+(j>=25||j===0?32:13);
+    d=Math.min(d,Math.hypot(u[0]-other[0],u[1]-other[1],u[2]-other[2])*1000-radii);
+   }
+   const gap=base.distance(...u);
+   penalty+=Math.max(0,-d)**2+Math.max(0,5-gap)**2;
+   near+=Math.max(0,32-Math.abs(gap-9));
+  }
+  const cost=penalty-2*near+Math.abs(delta)*80+2*Math.max(0,150-1000*length3(sub(t,w)))**2;
+  if(!best||cost<best.cost)best={R:A,t:w,cost};
+ }
+ supports.set(pose,best);
+ return best;
+}
+function follow(q,R,w,head){
+ const a=smooth((65-q.gap)/40);
+ if(!a)return D.open;
+ const prior=predict(object.cloudData,offset,R,w,head);
+ const fit=assist.checked?fitSurface(q,prior):null;
+ return mix(D.open,fit?fit.pose:prior,a);
+}
+function lane(at=Number(slide.value),R=objectR){
  if(!side.checked)return zero;
  const mid=sub([-.086,-.078,0],object.target);
- return add(mid,mul(rows(objectR,object.field.Q[1]),Number(slide.value)*.001));
+ return add(mid,mul(rows(R,object.field.Q[1]),at*.001));
 }
 const transpose=M=>M.map((r,i)=>M.map(row=>row[i]));
 const axes=['pitch','yaw','roll'].map($),modes=Array.from($('turns').children);
@@ -173,23 +287,34 @@ function syncAngles(){
  axes.forEach((a,i)=>{a.value=angles[mode][i];a.nextElementSibling.textContent=a.value+'°'});
  modes.forEach((b,i)=>b.setAttribute('aria-pressed',i===mode));
 }
-axes.forEach((a,i)=>a.oninput=()=>{animation=null;const prev=sub(offset,lane());angles[mode][i]=Number(a.value);syncAngles();setOffset(add(prev,lane()))});
+function rotationAnchor(){
+ if(!ideal)return lane();
+ const d=sub(object.mid,object.target);
+ return sub(d,rows(objectR,d));
+}
+function changeAngles(change){
+ animation=null;
+ const prev=sub(offset,rotationAnchor());
+ change();syncAngles();setOffset(add(prev,rotationAnchor()));
+}
+axes.forEach((a,i)=>a.oninput=()=>changeAngles(()=>angles[mode][i]=Number(a.value)));
 modes.forEach((b,i)=>b.onclick=()=>{mode=i;syncAngles()});
 function clearAngles(){angles=Array.from({length:3},()=>[0,0,0]);syncAngles()}
-$('resetAngles').onclick=()=>{animation=null;const prev=sub(offset,lane());clearAngles();setOffset(add(prev,lane()))};
+$('resetAngles').onclick=()=>changeAngles(clearAngles);
 function basis(){
  cam=[Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch)];
  right=unit(cross([0,1,0],cam));up=cross(cam,right);
  px=Math.min(canvas.clientWidth,canvas.clientHeight*1.28)*zoom/width;
 }
 function screen(p){const d=sub(p,center);return [canvas.clientWidth/2+px*dot(d,right),canvas.clientHeight/2-px*dot(d,up)]}
+function depthOffset(){return ideal?sub(offset,rotationAnchor()):offset}
 function home(){
  yaw=-.35;pitch=.36;zoom=1;
  if(object.kind==='wrap'){yaw=-1.28;pitch=.55}
  if(side.checked){yaw=-1.18;pitch=.39}
  if(object.kind==='edge'){yaw=-1.04;pitch=.26}
  basis();dirty=true;
- if(offset){depth.value=Math.round(1000*dot(offset,cam));$('depthval').textContent=depth.value+' mm'}
+ if(offset){depth.value=Math.round(1000*dot(depthOffset(),cam));$('depthval').textContent=depth.value+' mm'}
 }
 function select(){
  animation=null;drag=null;sideR=eye;side.checked=false;clearAngles();object=D.objects[choice.selectedIndex];
@@ -198,6 +323,9 @@ function select(){
  if(!object.mesh){
   object.mesh=geometry(object.groups);object.points=decode(object.v);object.cloudData=decode(object.cloud);
   update(object.mesh,object.points);
+  const lo=[Infinity,Infinity,Infinity],hi=lo.map(x=>-x);
+  object.points.forEach((v,i)=>{const k=i%3;lo[k]=Math.min(lo[k],v);hi[k]=Math.max(hi[k],v)});
+  object.mid=mix(lo,hi,.5);
  }
  const p=object.points;
  home();away=add(mul(right,.138),mul(up,-.098));
@@ -206,7 +334,8 @@ function select(){
  center=mix(lo,hi,.5);width=Math.max(.46,1.22*length3(sub(hi,lo)));
  pose=D.open.slice();pred=pose.slice();update(hand,skin(pose));
  $('title').textContent=object.name;
- home();setOffset(away);
+ if(ideal){center=mix(object.mid,object.target,.15);width=Math.max(.44,width*.95)}
+ home();setOffset(ideal?zero:away);
  if(tall){side.checked=true;side.onchange()}
 
 }
@@ -215,27 +344,44 @@ side.onchange=()=>{
  sideR=side.checked?mm(rot([0,0,Math.PI/3]),mm(rot([Math.PI/2,0,0]),object.field.Q)):eye;
  clearAngles();$('slideControls').hidden=!side.checked;
  slide.value=90;
- if(side.checked){center=[-.095,-.06,0];width=.51}
+ if(side.checked){
+  center=[-.095,-.06,0];width=.58;
+  // Fix the support wrist in hand space at the neutral slide position.
+  // Additional slider movement and object rotation affect the prop only.
+  if(!object.sideSupport){
+   const c=object.target,base=add(c,lane(90,sideR)),inv=transpose(sideR);
+   const source=add(c,rows(inv,mul(base,-1)));
+   const pose=object.goal.slice();
+   const other=supportWrist(inv,source,pose);
+   object.sideSupport={R:mm(sideR,other.R),t:add(base,rows(sideR,sub(other.t,c)))};
+  }
+ }
  home();away=add(mul(right,.16),mul(up,-.13));setOffset(lane());
 };
 slide.oninput=()=>{animation=null;setOffset(lane())};
 function setOffset(t){
- offset=t;dirty=true;pending=true;
+ offset=t;dirty=true;pending=true;rankIndex=0;
  const d=length3(sub(t,lane()));
  $('slideValue').textContent=slide.value+' mm';
  approach.value=100*clamp(1-d/length3(away));
  $('distance').textContent=approach.value+'%';
- depth.value=Math.round(1000*dot(t,cam));
+ depth.value=Math.round(1000*dot(depthOffset(),cam));
  $('depthval').textContent=depth.value+' mm';
 }
 function solveFrame(){
  pending=false;
+ if(ideal){solveWrist();return}
  const start=performance.now(),q=geometryQuery(offset);
+ const support=side.checked?object.sideSupport:supportWrist(eye,zero,object.goal);
+ leftR=mm(handR,support.R);
+ leftOffset=add(rows(handR,sub(support.t,object.target)),rows(leftR,object.target));
+ const other=geometryQuery(offset,false,leftR,leftOffset);
+ leftPred=follow(other,leftR,leftOffset,D.left);
  const a=smooth((65-q.gap)/40);
  let label='Open hand';
  pred=D.open;
  if(a>0){
-  const prior=predict(object.cloudData,offset);
+  const prior=predict(object.cloudData,offset,handR,zero,D.right);
   const fit=assist.checked?fitSurface(q,prior):null;
   pred=mix(D.open,fit?fit.pose:prior,a);
   if(!fit)label='Live prediction';
@@ -244,7 +390,7 @@ function solveFrame(){
   else label='Following surface';
  }
  ms=performance.now()-start;
- $('state').textContent=label;
+ $('state').textContent='Right · '+label+'  /  Left · '+(other.gap>=65?'Open':assist.checked?'Surface fit':'Prediction');
  $('perf').textContent=a>0?ms.toFixed(1)+' ms   /   pose':'';
 }
 function refresh(){
@@ -254,7 +400,7 @@ function refresh(){
  }
  basis();gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  vec('right',right);vec('up',up);vec('cam',cam);vec('center',center);gl.uniform2f(uniform('scale'),2*px/w,2*px/h);
- draw(hand,zero,handR);draw(object.mesh,offset,objectR);
+ draw(leftHand,leftOffset,leftR);draw(hand,ideal?wristOffset:zero,ideal?wristRotation:handR);draw(object.mesh,offset,objectR);
  dirty=false;
 }
 let last=0;
@@ -267,20 +413,27 @@ function frame(t){
  if(pred.some((v,i)=>Math.abs(v-pose[i])>1e-5)){
   pose=mix(pose,pred,1-Math.exp(-dt/38));update(hand,skin(pose));dirty=true;
  }
+ if(leftPred.some((v,i)=>Math.abs(v-leftPose[i])>1e-5)){
+  leftPose=mix(leftPose,leftPred,1-Math.exp(-dt/38));update(leftHand,skin(leftPose));dirty=true;
+ }
  if(dirty)refresh();requestAnimationFrame(frame);
 }
 function releaseVector(){
  // Move clear even when the selected prop extends back across the hand.
  let v=away;
- for(let i=0;i<6&&geometryQuery(add(lane(),v)).gap<66;i++)v=add(v,mul(up,-.035));
+ for(let i=0;i<10&&Math.min(geometryQuery(add(lane(),v)).gap,geometryQuery(add(lane(),v),false,leftR,leftOffset).gap)<66;i++)v=add(v,mul(up,-.035));
  return v;
 }
 function moveTo(to){animation={start:performance.now(),from:offset,to}}
 $('hold').onclick=()=>moveTo(lane());$('release').onclick=()=>moveTo(add(lane(),releaseVector()));
-choice.onchange=select;$('home').onclick=home;
-assist.onchange=()=>setOffset(offset);
+choice.onchange=select;
+$('home').onclick=()=>{
+ if(ideal)center=add(object.mid,depthOffset());
+ home();
+};
+assist.onchange=()=>{pending=dirty=true};
 approach.oninput=()=>{animation=null;setOffset(add(lane(),mul(away,1-approach.value/100)))};
-depth.oninput=()=>{animation=null;setOffset(add(offset,mul(cam,depth.value/1000-dot(offset,cam))))};
+depth.oninput=()=>{animation=null;setOffset(add(offset,mul(cam,depth.value/1000-dot(depthOffset(),cam))))};
 canvas.oncontextmenu=e=>e.preventDefault();
 canvas.onpointerdown=e=>{
  animation=null;canvas.setPointerCapture(e.pointerId);
@@ -305,7 +458,7 @@ canvas.onpointermove=e=>{
  const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
  if(drag.orbit){
   yaw=drag.yaw+dx*.009;pitch=Math.max(-1.48,Math.min(1.48,drag.pitch+dy*.009));basis();dirty=true;
-  depth.value=Math.round(dot(cam,offset)*1000);$('depthval').textContent=depth.value+' mm';return;
+  depth.value=Math.round(dot(cam,depthOffset())*1000);$('depthval').textContent=depth.value+' mm';return;
  }
  let t=add(drag.start,add(mul(right,dx/px),mul(up,-dy/px)));
  if(length3(t)>.45)t=mul(t,.45/length3(t));
@@ -315,6 +468,6 @@ canvas.onpointermove=e=>{
 canvas.onlostpointercapture=()=>drag=null;
 canvas.onwheel=e=>{e.preventDefault();zoom=Math.max(.55,Math.min(3.5,zoom*Math.exp(-e.deltaY*.001)));dirty=true};
 window.onresize=()=>dirty=true;
-choice.value='7';select();requestAnimationFrame(frame);
+choice.value='7';select();switchMode(true);requestAnimationFrame(frame);
 </script></html>
 

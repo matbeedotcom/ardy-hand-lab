@@ -1,4 +1,4 @@
-"""ARDY Hand Lab. Right-hand neural prediction in the wrist frame."""
+"""ARDY Hand Lab. Left or right finger prediction in the supplied wrist frame."""
 from pathlib import Path
 import json
 
@@ -12,9 +12,17 @@ from scipy.spatial.transform import Rotation
 class FingerHead:
     """Load a local model directory without network access."""
 
-    def __init__(self, folder=None):
+    def __init__(self, folder=None, *, hand=None):
+        """Use the root right head, its left subfolder or an explicit model folder."""
+        if hand not in (None, "left", "right"):
+            raise ValueError("Expected 'left' or 'right'")
         root = Path(folder) if folder else Path(__file__).resolve().parent
+        if hand == "left" and (root / "left" / "config.json").is_file():
+            root = root / "left"
         self.config = json.loads((root / "config.json").read_text(encoding="utf8"))
+        self.hand = self.config.get("hand", "right")
+        if self.hand not in ("left", "right") or hand is not None and self.hand != hand:
+            raise ValueError("Model folder does not match the requested hand")
         self.weights = load_file(str(root / "model.safetensors"))
         self.joints = tuple(self.config["joint_indices"])
 

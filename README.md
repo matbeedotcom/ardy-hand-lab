@@ -12,17 +12,21 @@ datasets:
 
 # ARDY Hand Lab
 
-Predict the 15 finger rotations of a SOMA77 right hand from a 3D surface and wrist transform. Explore how the hand responds as you move the surface in a local WebGL demo.
+Predict 15 finger rotations per hand from a 3D surface and a wrist transform. The interactive demo puts both hands on one object. Blue is the left hand and amber is the right. Each uses a separate trained model.
 
-[Download the standalone demo](https://github.com/matbeedotcom/ardy-hand-lab/releases/download/v1.0.0/ARDY.html) Â· [Source](https://github.com/matbeedotcom/ardy-hand-lab) Â· [Model weights](https://huggingface.co/matbee/ardy-hand-lab)
+[Download the two-hand demo](https://huggingface.co/matbee/ardy-hand-lab/resolve/main/ARDY.html?download=true) · [Source](https://github.com/matbeedotcom/ardy-hand-lab) · [Model weights](https://huggingface.co/matbee/ardy-hand-lab) · [Original right-hand-only demo](https://github.com/matbeedotcom/ardy-hand-lab/releases/download/v1.0.0/ARDY.html)
 
-![Hand Lab fitting the side of a carton](preview.png)
+![Left and right hands sharing a milk carton](preview.png)
 
 ## Try it
 
-Open the downloaded HTML in a WebGL browser. It contains the model, 12 objects and a skinned hand. No server or network connection is needed after download.
+Open the standalone HTML in a WebGL browser, or build it with `python build_demo.py` and open `ARDY.html`. Both models, the hand skin and 12 household props are embedded. Everything runs offline.
 
-Drag the carton or use **Slide along object**. Try the three rotation modes. Drag the background to orbit. **Surface fit** adjusts the fingers against the nearby mesh. Switch it off to inspect the neural output with the approach blend. A close fit is an estimate, not a measured load-bearing grip.
+- In **Ideal grip**, rotate or drag the object. **Wrist bias** changes the preferred approach while keeping the prop still. **Next grip** cycles through ranked right-hand alternatives. The demo searches for a second wrist position using the same mesh and clearance from the first hand.
+- In **Free drag**, the wrists stay in place as you move the prop. Try **Slide along object** on the carton. Rotate the object, hands or both, drag the background to orbit, and zoom with the wheel.
+- Turn **Surface fit** off to view both model predictions with distance-based opening. When enabled, Ideal grip uses the selected precomputed right pose and fits the left prediction to the surface. Free drag fits both predictions. Wrist selection and fitting are demo tools separate from the finger models.
+
+The left hand uses its own trained weights and wrist-local grid. For display it shares a reflected copy of the right skin, an approximation of native left anatomy. Small objects may leave a hand hovering or cause the hands to overlap. A visible grip does not measure load-bearing strength.
 
 ## Python inference
 
@@ -41,24 +45,28 @@ The first script prints local rotation vectors for the included apple. The last 
 import numpy as np
 from hand_lab import FingerHead
 
-model = FingerHead()
+right = FingerHead()  # Same as FingerHead(hand="right")
+left = FingerHead(hand="left")
 rng = np.random.default_rng(7)
 points = rng.normal(size=(8000, 3))
 points /= np.linalg.norm(points, axis=1, keepdims=True)
-points = points * 0.037 + [-0.092, -0.086, 0.027]
-fingers = model.matrices(points, wrist_R=np.eye(3), wrist_t=np.zeros(3))
-if fingers is not None:
-    print(model.joints, fingers.shape)  # 15 local 3x3 rotations
+points *= 0.037
+for model, x in [(left, -0.092), (right, 0.092)]:
+    fingers = model.matrices(points, wrist_R=np.eye(3), wrist_t=[x, 0.086, -0.027])
+    if fingers is not None:
+        print(model.hand, model.joints, fingers.shape)  # 15 local 3x3 rotations
 ```
 
-The default wrist frame is the identity at the origin. For world-space points, supply the wrist-to-world rotation and translation. Internally the conversion uses (points - wrist_t) @ wrist_R. The predict method returns a 15 by 3 array of axis-angle vectors in radians. Both methods return None when the nearest sample is over 21 cm from the wrist. Joint order is index, middle, ring, little finger, thumb with three joints per digit. See config.json for indices.
+The default wrist frame is the identity at the origin. For world-space points, supply each wrist's actual wrist-to-world rotation and translation. Both heads take the same world-space surface. Internally the conversion uses `(points - wrist_t) @ wrist_R`. The left model contains its own probe grid and produces left joint rotations directly. Pass a proper rotation for each wrist and leave the surface in its original coordinates.
+
+`predict` returns 15 axis-angle vectors in radians. Both methods return `None` when the nearest sample is over 21 cm from the wrist. Joint order is index, middle, ring, little finger, thumb with three joints per digit. See [right joint indices](config.json) and [left joint indices](left/config.json). Use `FingerHead(folder, hand="left")` with a local copy of this repository. The two predictions are independent. The caller supplies wrist poses and coordinates the hands.
 
 ## Model and solver
 
-- model.safetensors contains a 576 to 384 to 256 to 45 multilayer perceptron with SiLU hidden activations, an output mean and a wrist-local probe grid. It runs on CPU. It predicts fingers for a supplied wrist pose.
+- `model.safetensors` (right) and `left/model.safetensors` (left) each contain a 576 to 384 to 256 to 45 multilayer perceptron with SiLU hidden activations, an output mean and a wrist-local probe grid. Both run on CPU.
 - web/surface.js fits the fingers at runtime. It uses the current relative transform, local distances, a shared bank of pose seeds, separation penalties and joint search. It can reuse a fitted pose when its surface profile matches. The solver is code and requires the geometry package.
 - web/geometry.json contains the hand, demo meshes, precomputed distance fields, sampled points and pose seeds. The browser accepts these bundled objects. Arbitrary point clouds are supported through Python for raw inference.
-- The hand is fixed during translation. There is no automatic wrist planning, body generation, force simulation or guarantee of stable contact. This is an animation research prototype.
+- web/grasps.json contains 146 precomputed wrist and finger poses for the 12 demo meshes. The offline ARDY pipeline screened proposals and geometric variants for thumb opposition and mesh fit. Each entry stores a wrist rotation R and translation t in metres in the bundled mesh frame, plus 15 local rotation vectors. The browser transforms these candidates with the object and ranks them by wrist angle, travel, proximity, opposition and penetration. The winner can change abruptly. The demo does not solve full arm reach, simulate forces or guarantee a stable hold.
 
 ## Convert MANO rotations to SOMA77
 
@@ -84,7 +92,7 @@ For the command line, save a numeric NPZ with a required `pose` array and option
 
 **Parity check.** We recovered the input rotations from intermediate motion tracks for all 11,604 archive rows and separately tested 12 frames directly from one OakInk2 annotation. Maximum absolute finger-label error in each check was 1.2e-7 radians. The public unit tests use synthetic inputs. The original recordings remain upstream.
 
-## Train the finger predictor
+## Train the right-hand predictor
 
 Clone [the source repository](https://github.com/matbeedotcom/ardy-hand-lab) or download the full model repository. The [CC BY-SA 4.0 training dataset](https://huggingface.co/datasets/matbee/ardy-hand-lab-data) provides the exact NPZ archive and separate Parquet splits.
 
@@ -102,9 +110,25 @@ For optional Parquet export, install pyarrow (tested with 19.0.1) and run `pytho
 
 ## Training and evaluation
 
+### Right hand
+
 The neural head was trained on OakInk2 motion retargeted to SOMA77. The cache contained 10,535 training examples and 1,069 validation examples split by object. Inputs were sampled near thumb and finger contact. Training used AdamW, smooth L1 loss and batch size 192. The exported checkpoint is step 350. Seed 126, learning rate 0.0015, Gaussian feature noise of 0.012 and a loss transition at 0.14 reproduce the original recipe. Only the neural head is trained. Surface fitting is a runtime procedure.
 
 Mean fingertip error compares five forward-kinematic endpoints against validation targets in the wrist frame. The [published checkpoint](training/reference_loss.json) scored 16.74 mm. A [CPU rerun](training/cpu_loss.json) using PyTorch 2.9.1 selected step 350 at 16.73 mm. Numerical results can vary across devices and versions. These errors measure pose accuracy, not grasp success.
+
+### Left hand
+
+We trained the left head from scratch on recorded left-hand actions from OakInk2, restored to their physical side after retargeting. We reflected the probe grid across X and used measured left finger labels. The same 500-step CPU recipe selected step 450 on 1,472 validation examples from seven objects. Training used 4,116 examples. The published training archive and conversion script cover the right hand only.
+
+| Same held-out left wrists | Mirrored right model | Trained left model |
+| --- | ---: | ---: |
+| Mean fingertip error | 16.84 mm | 15.89 mm |
+| Mean thumb error | 17.10 mm | 15.63 mm |
+| 90th percentile fingertip error | 32.88 mm | 29.39 mm |
+
+One object contributed 857 validation examples. The validation objects were excluded from both fits, though 53 of 58 validation recordings also supplied other objects for right-hand training. These measurements reflect checkpoint selection. At 152 separate generated wrist poses on 19 game objects, the left head produced fewer opposed contacts than the mirrored right model (16 vs 27) and more poses with finger crossings (129 vs 122). Inspect contact at the intended wrist before relying on a prediction.
+
+### Original right-hand demo
 
 The integrated demo passed static checks at 12 of 12 reference placements and 24 of 32 sideways carton placements across four angles. All eight sampled slide positions passed at the default side angle. These are development checks with fitted seeds, not a blind generalization benchmark. The separate upright carton translation sweep passed only the original position out of seven. Moving the mesh through a fixed palm cannot be resolved by curling fingers. Other failures include crossing digits and inadequate opposing contact.
 

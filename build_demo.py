@@ -8,11 +8,11 @@ from safetensors.numpy import load_file
 def build(root):
     web = root / "web"
     data = json.loads((web / "geometry.json").read_text())
-    weights = load_file(str(root / "model.safetensors"))
-    encoded = {name: base64.b64encode(x.astype("<f4").tobytes()).decode()
-               for name, x in weights.items()}
-    data["grid"] = encoded.pop("grid")
-    data["net"] = encoded
+    data["grasps"] = json.loads((web / "grasps.json").read_text())
+    for side, folder in [("right", root), ("left", root / "left")]:
+        weights = load_file(str(folder / "model.safetensors"))
+        data[side] = {name: base64.b64encode(x.astype("<f4").tobytes()).decode()
+                      for name, x in weights.items()}
     html = (web / "page.html").read_text(encoding="utf-8-sig")
     html = html.replace("/*SOLVER*/", (web / "surface.js").read_text(encoding="utf8"))
     html = html.replace("/*ASSETS*/", json.dumps(data, separators=(",", ":")))
